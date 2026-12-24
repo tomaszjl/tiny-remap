@@ -2,9 +2,9 @@
 
 ## Shizuku API
 
-`libs/shizuku-api-13.1.5.jar`, `libs/shizuku-aidl-13.1.5.jar`,
-`libs/shizuku-shared-13.1.5.jar`, and `libs/shizuku-provider-13.1.5.jar` are
-from [RikkaApps/Shizuku-API](https://github.com/RikkaApps/Shizuku-API),
+This project depends on
+[RikkaApps/Shizuku-API](https://github.com/RikkaApps/Shizuku-API)
+(`dev.rikka.shizuku:api` and `dev.rikka.shizuku:provider`, version 13.1.5),
 licensed under the MIT License.
 
 Copyright (c) RikkaApps / Shizuku-API contributors

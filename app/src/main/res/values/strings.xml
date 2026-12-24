@@ -2,5 +2,36 @@
 <resources>
     <string name="app_name">Tiny Remap</string>
     <string name="service_label">Tiny Remap</string>
-    <string name="service_description">Swallows one configured remote button globally, except in apps allowed to handle it (for example mpvNova, so its built-in next-chapter shortcut works).</string>
+    <string name="service_description">Swallows one configured remote button globally, and forwards an alternate key to allowed apps (for example mpvNova, so its built-in next-chapter shortcut works).</string>
+
+    <string name="ui_title">Tiny Remap</string>
+    <string name="ui_subtitle">Swallows one remote button globally, and forwards an alternate key to mpvNova.</string>
+    <string name="status_line">Accessibility service: %1$s\nShizuku: %2$s</string>
+    <string name="state_on">ON</string>
+    <string name="state_off">OFF</string>
+    <string name="shizuku_not_running">not running</string>
+    <string name="shizuku_permission_needed">running · permission needed</string>
+    <string name="shizuku_permission_granted">running · permission granted</string>
+    <string name="action_open_accessibility_settings">Open Accessibility Settings</string>
+    <string name="action_shizuku_open">Shizuku not running — open Shizuku</string>
+    <string name="action_shizuku_grant">Grant Shizuku permission</string>
+    <string name="action_shizuku_connected">Shizuku connected</string>
+    <string name="label_trigger_button">Trigger button: %1$s</string>
+    <string name="label_block_globally">Block globally: %1$s</string>
+    <string name="label_mpvnova_next_chapter_on">mpvNova next chapter: ON (inject %1$s)</string>
+    <string name="label_mpvnova_next_chapter_off">mpvNova next chapter: OFF</string>
+    <string name="action_export_json">Export JSON</string>
+    <string name="action_import_json">Import JSON</string>
+    <string name="capture_title">Press remote button</string>
+    <string name="capture_message">Press the button you want to block.\nPress Back or Cancel to keep the current trigger.</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="toast_trigger_set">Trigger set to %1$s</string>
+    <string name="toast_shizuku_allow_prompt">Allow Shizuku access in the prompt</string>
+    <string name="toast_shizuku_connected">Shizuku is running and permission is granted.</string>
+    <string name="toast_shizuku_missing">Shizuku is not installed or could not be opened</string>
+    <string name="toast_accessibility_settings_failed">Could not open Accessibility settings</string>
+    <string name="toast_config_saved">Saved to %1$s</string>
+    <string name="toast_config_write_failed">Could not write config</string>
+    <string name="toast_config_imported">Config imported</string>
+    <string name="toast_config_not_found">No config.json found</string>
 </resources>
