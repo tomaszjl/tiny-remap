@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tiny Remap</string>
+    <string name="service_label">Tiny Remap</string>
+    <string name="service_description">Swallows one configured remote button globally, except in apps allowed to handle it (for example mpvNova, so its built-in next-chapter shortcut works).</string>
+</resources>
