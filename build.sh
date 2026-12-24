@@ -26,11 +26,12 @@ mkdir -p "$BUILD/res" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$DIST"
   --version-name 1.0
 
 find "$ROOT/app/src/main/java" "$BUILD/gen" -name '*.java' > "$BUILD/sources.txt"
-"$JAVAC" -encoding UTF-8 -source 8 -target 8 -classpath "$PLATFORM" \
+"$JAVAC" -encoding UTF-8 -source 8 -target 8 \
+  -classpath "$PLATFORM:$ROOT/libs/*" \
   -d "$BUILD/classes" @"$BUILD/sources.txt"
 
 "$BT/d8" --min-api 29 --lib "$PLATFORM" --output "$BUILD/dex" \
-  $(find "$BUILD/classes" -name '*.class')
+  $(find "$BUILD/classes" -name '*.class') "$ROOT"/libs/*.jar
 (cd "$BUILD/dex" && zip -q -u "$BUILD/app-unsigned.apk" classes.dex)
 
 "$BT/zipalign" -f 4 "$BUILD/app-unsigned.apk" "$BUILD/app-aligned.apk"

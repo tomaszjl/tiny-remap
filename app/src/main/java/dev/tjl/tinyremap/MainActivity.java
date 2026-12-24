@@ -9,11 +9,12 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -34,13 +35,25 @@ public class MainActivity extends Activity {
     private static final int GREEN = 0xFF34D399;
     private static final int AMBER = 0xFFFBBF24;
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private Config config;
     private TextView statusText;
     private Button enableButton;
+    private Button shizukuButton;
     private Button triggerButton;
     private Button blockButton;
-    private Button passButton;
+    private Button injectButton;
     private TextView infoText;
+    private boolean resumed;
+
+    private final Runnable refreshShizukuLater = new Runnable() {
+        @Override
+        public void run() {
+            if (resumed) {
+                refreshUi();
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,7 +80,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Swallows one remote button everywhere except where you allow it.");
+        subtitle.setText("Swallows one remote button globally, and forwards an alternate key to mpvNova.");
         subtitle.setTextColor(MUTED);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         subtitle.setPadding(0, dp(4), 0, dp(20));
@@ -75,12 +88,17 @@ public class MainActivity extends Activity {
 
         statusText = new TextView(this);
         statusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        statusText.setLineSpacing(0, 1.1f);
         statusText.setPadding(0, 0, 0, dp(16));
         root.addView(statusText);
 
         enableButton = makeButton("Open Accessibility Settings");
         enableButton.setOnClickListener(v -> openAccessibilitySettings());
         root.addView(enableButton);
+
+        shizukuButton = makeButton("");
+        shizukuButton.setOnClickListener(v -> shizukuButtonClicked());
+        root.addView(shizukuButton);
 
         triggerButton = makeButton("");
         triggerButton.setOnClickListener(v -> showCaptureDialog());
@@ -94,13 +112,13 @@ public class MainActivity extends Activity {
         });
         root.addView(blockButton);
 
-        passButton = makeButton("");
-        passButton.setOnClickListener(v -> {
-            config.setMpvNovaPassthrough(!config.hasMpvNovaPassthrough());
+        injectButton = makeButton("");
+        injectButton.setOnClickListener(v -> {
+            config.setMpvNovaInject(!config.hasMpvNovaInject());
             Config.save(this, config);
             refreshUi();
         });
-        root.addView(passButton);
+        root.addView(injectButton);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -145,10 +163,12 @@ public class MainActivity extends Activity {
         refreshUi();
 
         root.post(() -> {
-            if (isServiceEnabled()) {
-                triggerButton.requestFocus();
-            } else {
+            if (!isServiceEnabled()) {
                 enableButton.requestFocus();
+            } else if (!KeyInjector.hasPermission()) {
+                shizukuButton.requestFocus();
+            } else {
+                triggerButton.requestFocus();
             }
         });
     }
@@ -156,38 +176,74 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (config == null) {
-            config = Config.load(this);
-        } else {
-            config = Config.load(this);
-        }
+        resumed = true;
+        config = Config.load(this);
         refreshUi();
+        // Shizuku binder delivery can finish shortly after process start.
+        handler.removeCallbacks(refreshShizukuLater);
+        handler.postDelayed(refreshShizukuLater, 1200);
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(refreshShizukuLater);
+        super.onPause();
     }
 
     private void refreshUi() {
         boolean serviceOn = isServiceEnabled();
-        if (serviceOn) {
-            statusText.setText("Accessibility service: ON");
-            statusText.setTextColor(GREEN);
+        boolean shizukuRunning = KeyInjector.isShizukuRunning();
+        boolean shizukuPermission = KeyInjector.hasPermission();
+        String shizukuState;
+        if (!shizukuRunning) {
+            shizukuState = "not running";
+        } else if (!shizukuPermission) {
+            shizukuState = "running · permission needed";
         } else {
-            statusText.setText("Accessibility service: OFF — enable it in Accessibility settings");
-            statusText.setTextColor(AMBER);
+            shizukuState = "running · permission granted";
         }
 
-        triggerButton.setText("Trigger button: " + keyName(config.triggerKeycode));
+        statusText.setText("Accessibility service: " + (serviceOn ? "ON" : "OFF")
+                + "\nShizuku: " + shizukuState);
+        boolean ready = serviceOn && shizukuPermission;
+        statusText.setTextColor(ready ? GREEN : AMBER);
+
+        if (!shizukuRunning) {
+            shizukuButton.setText("Shizuku not running — open Shizuku");
+        } else if (!shizukuPermission) {
+            shizukuButton.setText("Grant Shizuku permission");
+        } else {
+            shizukuButton.setText("Shizuku connected");
+        }
+
+        triggerButton.setText("Trigger button: " + Keys.keyName(config.triggerKeycode));
         blockButton.setText("Block globally: " + (config.enabled ? "ON" : "OFF"));
-        passButton.setText("Pass through in mpvNova: "
-                + (config.hasMpvNovaPassthrough() ? "ON" : "OFF"));
+        int mpvKey = config.mpvNovaInjectKey();
+        injectButton.setText("mpvNova next chapter: "
+                + (config.hasMpvNovaInject()
+                ? "ON (inject " + Keys.keyName(mpvKey) + ")"
+                : "OFF"));
 
         StringBuilder info = new StringBuilder();
-        info.append("Outside the pass-through apps, the trigger button is consumed.\n");
-        info.append("Pass-through packages: ");
-        if (config.passthroughPackages.isEmpty()) {
-            info.append("(none)");
+        info.append("Outside mpvNova the trigger button is always consumed.\n");
+        info.append("In mpvNova it is also consumed; then ");
+        info.append(Keys.keyName(mpvKey));
+        info.append(" is injected via Shizuku so mpvNova's \"Remote button for next chapter\" runs.\n");
+        info.append("Set mpvNova's Remote button for next chapter to ");
+        info.append(Keys.keyName(mpvKey)).append(".\n");
+        info.append("\nInjected-key packages:\n");
+        if (config.injectKeys.isEmpty()) {
+            info.append("  (none)");
         } else {
-            for (int i = 0; i < config.passthroughPackages.size(); i++) {
-                if (i > 0) info.append(", ");
-                info.append(config.passthroughPackages.get(i));
+            boolean first = true;
+            for (java.util.Map.Entry<String, Integer> entry : config.injectKeys.entrySet()) {
+                if (!first) {
+                    info.append('\n');
+                }
+                first = false;
+                info.append("  ").append(entry.getKey()).append(" -> ")
+                        .append(Keys.keyName(entry.getValue()));
             }
         }
         info.append("\n\nConfig file: ").append(Config.externalConfigFile(this).getAbsolutePath());
@@ -205,27 +261,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void shizukuButtonClicked() {
+        if (!KeyInjector.isShizukuRunning()) {
+            try {
+                Intent intent = new Intent();
+                intent.setComponent(new ComponentName("moe.shizuku.privileged.api",
+                        "moe.shizuku.manager.MainActivity"));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Exception e) {
+                Toast.makeText(this,
+                        "Shizuku is not installed or could not be opened", Toast.LENGTH_LONG).show();
+            }
+        } else if (!KeyInjector.hasPermission()) {
+            KeyInjector.requestPermission();
+            Toast.makeText(this, "Allow Shizuku access in the prompt", Toast.LENGTH_LONG).show();
+            handler.postDelayed(refreshShizukuLater, 1500);
+        } else {
+            Toast.makeText(this, "Shizuku is running and permission is granted.",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void showCaptureDialog() {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Press remote button")
                 .setMessage("Press the button you want to block.\nPress Back or Cancel to keep the current trigger.")
                 .setNegativeButton("Cancel", null)
                 .create();
+        CaptureBus.Listener listener = keyCode -> {
+            applyCapturedKey(keyCode, dialog);
+        };
+        CaptureBus.setListener(listener);
+        dialog.setOnDismissListener(d -> CaptureBus.clearListener(listener));
         dialog.setOnKeyListener((d, keyCode, event) -> {
+            // Backup path for events that skip the accessibility filter (e.g. adb input).
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                if (isReservedKey(keyCode)) {
+                if (Keys.isReservedForCapture(keyCode)) {
                     return false;
                 }
-                config.triggerKeycode = keyCode;
-                Config.save(this, config);
-                refreshUi();
-                dialog.dismiss();
-                triggerButton.requestFocus();
-                Toast.makeText(this, "Trigger set to " + keyName(keyCode),
-                        Toast.LENGTH_SHORT).show();
+                applyCapturedKey(keyCode, dialog);
                 return true;
             }
-            if (event.getAction() == KeyEvent.ACTION_UP && !isReservedKey(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !Keys.isReservedForCapture(keyCode)) {
                 return true;
             }
             return false;
@@ -233,37 +311,20 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private static boolean isReservedKey(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_UNKNOWN:
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-            case KeyEvent.KEYCODE_MENU:
-            case KeyEvent.KEYCODE_HOME:
-            case KeyEvent.KEYCODE_POWER:
-            case KeyEvent.KEYCODE_VOLUME_UP:
-            case KeyEvent.KEYCODE_VOLUME_DOWN:
-            case KeyEvent.KEYCODE_VOLUME_MUTE:
-            case KeyEvent.KEYCODE_SLEEP:
-            case KeyEvent.KEYCODE_WAKEUP:
-                return true;
-            default:
-                return false;
+    private void applyCapturedKey(int keyCode, AlertDialog dialog) {
+        if (dialog.isShowing()) {
+            dialog.dismiss();
         }
-    }
-
-    private static String keyName(int keyCode) {
-        String name = KeyEvent.keyCodeToString(keyCode);
-        if (name.startsWith("KEYCODE_")) {
-            return name;
+        if (keyCode == config.triggerKeycode) {
+            triggerButton.requestFocus();
+            return;
         }
-        return name + " (" + keyCode + ")";
+        config.triggerKeycode = keyCode;
+        Config.save(this, config);
+        refreshUi();
+        triggerButton.requestFocus();
+        Toast.makeText(this, "Trigger set to " + Keys.keyName(keyCode),
+                Toast.LENGTH_SHORT).show();
     }
 
     private boolean isServiceEnabled() {

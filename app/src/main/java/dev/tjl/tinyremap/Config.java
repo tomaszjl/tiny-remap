@@ -15,7 +15,10 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Tiny JSON-backed config stored in SharedPreferences. */
 public final class Config {
@@ -23,12 +26,27 @@ public final class Config {
     private static final String KEY_JSON = "config_json";
 
     public static final int DEFAULT_TRIGGER = KeyEvent.KEYCODE_BUTTON_12; // Shield remote Netflix key
-    public static final List<String> DEFAULT_PASSTHROUGH =
+    public static final int DEFAULT_INJECT = KeyEvent.KEYCODE_F1;
+    public static final List<String> MPVNOVA_PACKAGES =
             Arrays.asList("app.mpvnova.player", "app.mpvnova.player.debug");
 
     public boolean enabled = true;
     public int triggerKeycode = DEFAULT_TRIGGER;
-    public List<String> passthroughPackages = new ArrayList<>(DEFAULT_PASSTHROUGH);
+
+    /**
+     * For these foreground packages, the physical trigger is consumed and this alternate
+     * key is injected via Shizuku. Default: mpvNova release/debug => KEYCODE_F1, matching
+     * mpvNova's "Remote button for next chapter" preference.
+     */
+    public Map<String, Integer> injectKeys = defaultInjectKeys();
+
+    private static Map<String, Integer> defaultInjectKeys() {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        for (String pkg : MPVNOVA_PACKAGES) {
+            map.put(pkg, DEFAULT_INJECT);
+        }
+        return map;
+    }
 
     public static Config load(Context context) {
         SharedPreferences sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -55,7 +73,11 @@ public final class Config {
         try {
             object.put("enabled", enabled);
             object.put("trigger_keycode", triggerKeycode);
-            object.put("passthrough_packages", new JSONArray(passthroughPackages));
+            JSONObject inject = new JSONObject();
+            for (Map.Entry<String, Integer> entry : injectKeys.entrySet()) {
+                inject.put(entry.getKey(), entry.getValue());
+            }
+            object.put("inject_keys", inject);
         } catch (Exception ignored) {
         }
         return object;
@@ -72,39 +94,50 @@ public final class Config {
                 config.triggerKeycode = keycode;
             }
         }
-        if (object.has("passthrough_packages")) {
-            JSONArray array = object.optJSONArray("passthrough_packages");
-            if (array != null) {
-                List<String> packages = new ArrayList<>();
-                for (int i = 0; i < array.length(); i++) {
-                    String packageName = array.optString(i, "").trim();
-                    if (!packageName.isEmpty() && !packages.contains(packageName)) {
-                        packages.add(packageName);
+        if (object.has("inject_keys")) {
+            JSONObject inject = object.optJSONObject("inject_keys");
+            if (inject != null) {
+                Map<String, Integer> parsed = new LinkedHashMap<>();
+                Iterator<String> keys = inject.keys();
+                while (keys.hasNext()) {
+                    String pkg = keys.next();
+                    int keycode = inject.optInt(pkg, 0);
+                    if (pkg != null && !pkg.trim().isEmpty() && keycode > 0) {
+                        parsed.put(pkg.trim(), keycode);
                     }
                 }
-                config.passthroughPackages = packages;
+                config.injectKeys = parsed;
             }
         }
         return config;
     }
 
-    public boolean isPassthrough(String packageName) {
-        return packageName != null && passthroughPackages.contains(packageName);
+    public int injectKeyFor(String packageName) {
+        Integer keycode = packageName == null ? null : injectKeys.get(packageName);
+        return keycode == null ? 0 : keycode;
     }
 
-    public boolean hasMpvNovaPassthrough() {
-        return passthroughPackages.containsAll(DEFAULT_PASSTHROUGH);
+    public boolean hasMpvNovaInject() {
+        return injectKeys.containsKey(MPVNOVA_PACKAGES.get(0))
+                && injectKeys.containsKey(MPVNOVA_PACKAGES.get(1));
     }
 
-    public void setMpvNovaPassthrough(boolean enabled) {
+    public int mpvNovaInjectKey() {
+        Integer key = injectKeys.get(MPVNOVA_PACKAGES.get(0));
+        return key == null ? DEFAULT_INJECT : key;
+    }
+
+    public void setMpvNovaInject(boolean enabled) {
         if (enabled) {
-            for (String packageName : DEFAULT_PASSTHROUGH) {
-                if (!passthroughPackages.contains(packageName)) {
-                    passthroughPackages.add(packageName);
+            for (String pkg : MPVNOVA_PACKAGES) {
+                if (!injectKeys.containsKey(pkg)) {
+                    injectKeys.put(pkg, DEFAULT_INJECT);
                 }
             }
         } else {
-            passthroughPackages.removeAll(DEFAULT_PASSTHROUGH);
+            for (String pkg : MPVNOVA_PACKAGES) {
+                injectKeys.remove(pkg);
+            }
         }
     }
 
